@@ -1,0 +1,11 @@
+requests
+python-dotenv
+gtfs-realtime-bindings
+psycopg2-binary
+pandas
+osmnx
+networkx
+pyarrow
+streamlit
+psycopg2
+plotly
