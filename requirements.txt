@@ -7,5 +7,4 @@ osmnx
 networkx
 pyarrow
 streamlit
-psycopg2
 plotly
