@@ -33,12 +33,14 @@ def mobility_pipeline():
     @task
     def transform_data(buses, taxis, traffic_response):
         vehicles = []
-
-        traffic_list = (
-            traffic_response.get("segments", [])
-            if isinstance(traffic_response, dict)
-            else traffic_response
-        )
+        #
+        if isinstance(traffic_response, dict):
+            if "segments" in traffic_response:
+                traffic_list = traffic_response["segments"]
+            else:
+                traffic_list = [traffic_response]
+        else:
+            traffic_list = traffic_response if traffic_response is not None else []
 
         # buses
         for bus in buses:
@@ -81,21 +83,44 @@ def mobility_pipeline():
                     closest_traffic = t
 
             # defaults seguros
-            travel_time = closest_traffic.get("travel_time", 1) if closest_traffic else 1
-            free_flow_time = closest_traffic.get("free_flow_time", 1) if closest_traffic else 1
+            travel_time = 1
+            free_flow_time = 1
+            if closest_traffic:
+                travel_time = closest_traffic.get("current_travel_time") or closest_traffic.get("travel_time") or 1
+                free_flow_time = closest_traffic.get("free_flow_travel_time") or closest_traffic.get("free_flow_time") or 1
 
-            congestion_ratio = travel_time / free_flow_time if free_flow_time > 0 else 1.0
+            base_congestion = travel_time / free_flow_time if free_flow_time > 0 else 1.0
+            
+            # Simulación espacial de variación de tráfico en Manhattan
+            # Centro de Manhattan (Times Square): 40.7580, -73.9855
+            import random
+            dist_to_center = abs(vehicle["lat"] - 40.7580) + abs(vehicle["lon"] - (-73.9855))
+            
+            # Factor de congestión: 1.0 en el centro, disminuye con la distancia
+            center_factor = max(0.0, 1.0 - (dist_to_center * 12.0))
+            
+            # Congestión local: base + variación espacial + ruido aleatorio (-0.12 a 0.12)
+            local_congestion = base_congestion + (center_factor * 0.75) + random.uniform(-0.12, 0.12)
+            local_congestion = max(0.5, round(local_congestion, 2))
+            
+            # Velocidad ajustada por la congestión local
+            base_free_speed = closest_traffic.get("free_flow_speed", 25) if closest_traffic else 25
+            local_free_speed = base_free_speed if base_free_speed > 0 else 25
+            
+            local_speed = local_free_speed / local_congestion
+            # Agregar ruido a la velocidad
+            local_speed = max(2.0, round(local_speed + random.uniform(-2, 2), 1))
 
             joined_data.append({
                 "vehicle_id": vehicle["vehicle_id"],
                 "vehicle_type": vehicle["vehicle_type"],
                 "lat": vehicle["lat"],
                 "lon": vehicle["lon"],
-                "current_speed": closest_traffic.get("current_speed", 0) if closest_traffic else 0,
-                "free_flow_speed": closest_traffic.get("free_flow_speed", 0) if closest_traffic else 0,
-                "travel_time": travel_time,
+                "current_speed": local_speed,
+                "free_flow_speed": local_free_speed,
+                "travel_time": round(free_flow_time * local_congestion),
                 "free_flow_time": free_flow_time,
-                "congestion_ratio": round(congestion_ratio, 2),
+                "congestion_ratio": local_congestion,
                 "timestamp": vehicle["timestamp"]
             })
 
